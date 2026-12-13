@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MH.THABET — المخزون</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#eef1f2;--card:#fff;--ink:#14232b;--mute:#5b6b73;--line:#d5dcdf;--amber:#a35f00;--on:#fff;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#10191e;--card:#19262d;--ink:#e8eef0;--mute:#9aabb3;--line:#2c3d46;--amber:#f0a63a;--on:#1b1200;--bad:#ff8a80}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.7 "IBM Plex Sans Arabic",sans-serif}
+main{max-width:560px;margin:auto;padding:20px 16px}
+h1{font-size:22px;margin:0 0 16px;border-bottom:4px solid var(--amber);padding-bottom:8px}
+input,button{font:inherit;width:100%;padding:12px;border-radius:8px;margin-bottom:10px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+input{direction:ltr}
+button{background:var(--amber);color:var(--on);border:0;font-weight:700;cursor:pointer}
+button.alt{background:none;color:var(--ink);border:1px solid var(--line)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:12px}
+.row{display:flex;justify-content:space-between;gap:12px}
+.qty{font-size:28px;font-weight:700}
+.mute{color:var(--mute);font-size:14px}
+.bad{color:var(--bad);font-weight:600}
+[hidden]{display:none}
+</style>
+</head>
+<body>
+<main>
+<h1>MH.THABET — المخزون</h1>
+<p id="msg" role="status"></p>
+<section id="login" hidden>
+  <input id="email" type="email" placeholder="البريد الإلكتروني" autocomplete="username">
+  <input id="pass" type="password" placeholder="كلمة السر" autocomplete="current-password">
+  <button id="in">دخول</button>
+</section>
+<section id="stock" hidden>
+  <p>قيمة المخزون: <b id="total"></b></p>
+  <div id="list"></div>
+  <button id="reload">تحديث</button>
+  <button id="export" class="alt">تصدير نسخة احتياطية</button>
+  <button id="out" class="alt">خروج</button>
+</section>
+</main>
+<script>
+const AUTH="https://ep-weathered-boat-bjyhlvm0.neonauth.c-3.eu-west-2.aws.neon.tech/neondb/auth";
+const API="https://ep-weathered-boat-bjyhlvm0.apirest.c-3.eu-west-2.aws.neon.tech/neondb/rest/v1";
+const TYPES={opening:"رصيد افتتاحي",purchase:"شراء",usage:"استهلاك",waste:"هدر",adjustment:"تسوية"};
+const $=id=>document.getElementById(id);
+let data=[];
+const num=n=>Number(n).toLocaleString("en",{maximumFractionDigits:3});
+const say=(t,bad)=>{$("msg").textContent=t;$("msg").className=bad?"bad":"mute"};
+const view=id=>{$("login").hidden=id!=="login";$("stock").hidden=id!=="stock"};
+const add=(parent,tag,text,cls)=>{const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;parent.append(e);return e};
+
+async function token(){
+  const r=await fetch(AUTH+"/token",{credentials:"include"});
+  if(!r.ok)return null;
+  return (await r.json()).token;
+}
+
+async function load(){
+  say("جارٍ التحميل…");
+  try{
+    const t=await token();
+    if(!t){view("login");say("سجّل الدخول");return false}
+    const r=await fetch(API+"/materials?select=*,stock_movements(*)&order=name",{headers:{Authorization:"Bearer "+t}});
+    if(!r.ok)throw new Error("خطأ من قاعدة البيانات "+r.status+": "+await r.text());
+    data=await r.json();
+    render();view("stock");say(data.length?"":"لا توجد مواد ظاهرة لهذا الحساب");
+  }catch(e){view("login");say("تعذر التحميل. "+e.message,true)}
+  return true;
+}
+
+function render(){
+  const list=$("list");list.textContent="";let total=0;
+  for(const m of data){
+    const mv=m.stock_movements.sort((a,b)=>a.movement_date.localeCompare(b.movement_date));
+    const qty=mv.reduce((s,x)=>s+Number(x.quantity),0);
+    const ins=mv.filter(x=>(x.type==="opening"||x.type==="purchase")&&x.unit_cost!=null);
+    const inQty=ins.reduce((s,x)=>s+Number(x.quantity),0);
+    const avg=inQty?ins.reduce((s,x)=>s+x.quantity*x.unit_cost,0)/inQty:0;
+    total+=qty*avg;
+    const c=add(list,"div","","card");
+    add(c,"b",m.name).dir="auto";
+    add(c,"div",num(qty)+" "+m.unit,"qty");
+    add(c,"div","متوسط السعر "+num(avg)+" د.ل، القيمة "+num(qty*avg)+" د.ل","mute");
+    if(qty<=Number(m.min_qty))add(c,"div","وصلت للحد الأدنى ("+num(m.min_qty)+")","bad");
+    const d=add(c,"details","");add(d,"summary","سجل الحركات");
+    for(const x of mv){
+      const row=add(d,"div","","row mute");
+      add(row,"span",x.movement_date+"، "+TYPES[x.type]);
+      add(row,"span",num(x.quantity)).dir="ltr";
+    }
+  }
+  $("total").textContent=num(total)+" د.ل";
+}
+
+$("in").onclick=async()=>{
+  $("in").disabled=true;say("جارٍ الدخول…");
+  try{
+    const r=await fetch(AUTH+"/sign-in/email",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({email:$("email").value.trim(),password:$("pass").value})});
+    if(!r.ok){const e=await r.json().catch(()=>({}));throw new Error(e.message||r.status)}
+    $("pass").value="";
+    if(!await load())say("قُبلت كلمة السر لكن المتصفح لم يحفظ الجلسة (ملفات تعريف الارتباط)",true);
+  }catch(e){say("تعذر الدخول: "+e.message,true)}
+  $("in").disabled=false;
+};
+$("out").onclick=async()=>{
+  try{
+    await fetch(AUTH+"/sign-out",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:"{}"});
+    data=[];$("list").textContent="";view("login");say("تم الخروج");
+  }catch(e){say("تعذر الخروج، تحقق من الإنترنت",true)}
+};
+$("reload").onclick=load;
+$("export").onclick=()=>{
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));
+  a.download="mh-thabet-"+new Date().toISOString().slice(0,10)+".json";
+  a.click();
+};
+load();
+</script>
+</body>
+</html>
