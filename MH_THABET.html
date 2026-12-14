@@ -150,3 +150,49 @@ load();
 </script>
 </body>
 </html>
+<script>
+(function () {
+  var AUTH = "https://ep-weathered-boat-bjyhlvm0.neonauth.c-3.eu-west-2.aws.neon.tech/neondb/auth";
+  var q = new URLSearchParams(location.search);
+  var token = q.get("token");
+  if (!token && !q.get("error")) return;
+
+  var box = document.createElement("div");
+  box.dir = "rtl";
+  box.style.cssText = "position:fixed;inset:0;z-index:9999;background:#10191f;color:#fff;padding:24px;font-family:sans-serif";
+  box.innerHTML = '<h2>كلمة سر جديدة</h2>' +
+    '<input id="np" type="password" placeholder="8 أحرف على الأقل" style="width:100%;box-sizing:border-box;padding:14px;font-size:18px">' +
+    '<button id="sv" type="button" style="width:100%;padding:14px;margin-top:12px;font-size:18px;background:#f0a63a;border:0">حفظ</button>' +
+    '<p id="ms"></p>';
+  document.body.appendChild(box);
+
+  var np = box.querySelector("#np"), sv = box.querySelector("#sv"), ms = box.querySelector("#ms");
+  if (!token) {
+    ms.textContent = "الرابط غير صالح أو انتهت صلاحيته. اطلب رابطاً جديداً.";
+    sv.textContent = "رجوع";
+    np.hidden = true;
+    sv.onclick = function () { location.href = location.pathname; };
+    return;
+  }
+  sv.onclick = async function () {
+    if (np.value.length < 8) { ms.textContent = "اكتب 8 أحرف على الأقل"; return; }
+    sv.disabled = true;
+    try {
+      var r = await fetch(AUTH + "/reset-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ newPassword: np.value, token: token })
+      });
+      if (!r.ok) {
+        var d = await r.json().catch(function () { return {}; });
+        throw new Error(d.message || r.status);
+      }
+      alert("تم تغيير كلمة السر. سجل الدخول الآن.");
+      location.href = location.pathname;
+    } catch (e) {
+      ms.textContent = "تعذر التغيير: " + e.message;
+      sv.disabled = false;
+    }
+  };
+})();
+</script>
