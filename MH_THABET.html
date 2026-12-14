@@ -30,8 +30,10 @@ button.alt{background:none;color:var(--ink);border:1px solid var(--line)}
 <p id="msg" role="status"></p>
 <section id="login" hidden>
   <input id="email" type="email" placeholder="البريد الإلكتروني" autocomplete="username">
-  <input id="pass" type="password" placeholder="كلمة السر" autocomplete="current-password">
+  <input id="pass" type="password" placeholder="كلمة السر (8 أحرف على الأقل)" autocomplete="current-password">
   <button id="in">دخول</button>
+  <button id="up" class="alt">إنشاء حساب جديد</button>
+  <button id="fp" class="alt">نسيت كلمة السر؟</button>
 </section>
 <section id="stock" hidden>
   <p>قيمة المخزون: <b id="total"></b></p>
@@ -105,6 +107,32 @@ $("in").onclick=async()=>{
   }catch(e){say("تعذر الدخول: "+e.message,true)}
   $("in").disabled=false;
 };
+
+$("up").onclick=async()=>{
+  $("up").disabled=true;say("جارٍ إنشاء الحساب…");
+  try{
+    const email=$("email").value.trim();
+    const password=$("pass").value;
+    const r=await fetch(AUTH+"/sign-up/email",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({email,password,name:email.split("@")[0]||"Admin"})});
+    if(!r.ok){const e=await r.json().catch(()=>({}));throw new Error(e.message||r.status)}
+    $("pass").value="";
+    if(!await load())say("تم إنشاء الحساب لكن المتصفح لم يحفظ الجلسة (ملفات تعريف الارتباط)",true);
+  }catch(e){say("تعذر إنشاء الحساب: "+e.message,true)}
+  $("up").disabled=false;
+};
+
+$("fp").onclick=async()=>{
+  const email=$("email").value.trim();
+  if(!email){say("أدخل البريد الإلكتروني أولاً ثم اضغط نسيت كلمة السر؟",true);return}
+  $("fp").disabled=true;say("جارٍ إرسال رابط الاستعادة…");
+  try{
+    const r=await fetch(AUTH+"/request-password-reset",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({email,redirectTo:location.href})});
+    if(!r.ok){const e=await r.json().catch(()=>({}));throw new Error(e.message||r.status)}
+    say("تم إرسال رابط استعادة كلمة السر إلى بريدك الإلكتروني.");
+  }catch(e){say("تعذر إرسال رابط الاستعادة: "+e.message,true)}
+  $("fp").disabled=false;
+};
+
 $("out").onclick=async()=>{
   try{
     await fetch(AUTH+"/sign-out",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:"{}"});
